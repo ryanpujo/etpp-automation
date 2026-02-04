@@ -256,101 +256,119 @@ activities = [
     ]
 
 ETPP_DATA = {
-    "10": activities,
-    "13": activities,
-    "16": activities,
-    "19": activities,
-    "22": activities,
+    "06": activities,
+    "09": activities,
+    "12": activities,
+    "15": activities,
+    "18": activities,
+    "21": activities,
+    "24": activities,
+    "27": activities,
+    "30": activities,
 }
 
+
+
+def fill_clock(page, input_selector, time_data):
+    """Helper to handle clockpickers reliably on slow networks"""
+    # 1. Click input to trigger popover
+    input_field = page.locator(input_selector)
+    input_field.click()
+    
+    # 2. Wait for the specific popover to actually appear in the DOM and be visible
+    popover = page.locator("div.popover.clockpicker-popover:visible")
+    popover.wait_for(state="visible")
+    
+    # 3. Handle Hour (Ensuring exact match for 1-digit vs 2-digit)
+    hour_val = str(time_data["hour"])
+    popover.locator(".clockpicker-hours").get_by_text(hour_val, exact=True).click()
+    
+    # 4. Handle Minute (Ensuring '0' becomes '00' to match UI)
+    min_val = str(time_data["minute"]).zfill(2)
+    popover.locator(".clockpicker-minutes").get_by_text(min_val, exact=True).click()
+    
+    # 5. Wait for popover to hide before moving to next field
+    popover.wait_for(state="hidden")
+
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=False)
+    browser = p.chromium.launch(headless=False, slow_mo=100, args=[
+        "--disable-blink-features=AutomationControlled", # Hides bot status
+        "--no-sandbox", 
+        "--disable-setuid-sandbox"
+    ]) # slow_mo helps slow networks
     page = browser.new_page()
+    # Set a very high timeout for slow government servers
+    page.set_default_timeout(60000*5)  # 5 minutes
 
     page.goto("https://etpp.jakarta.go.id/login")
-    page.wait_for_load_state("networkidle")
 
-    # Important: Wait for popup to appear
-    # page.wait_for_timeout(1000)
-
-    # Get page size
-    width = page.evaluate("() => document.body.clientWidth")
-    height = page.evaluate("() => document.body.clientHeight")
-
-    # Click far outside the popup (top-left corner at 5,5 is safest)
+    # Clear potential popups
     page.mouse.click(5, 5)
-    page.wait_for_timeout(500)
 
-    # Now fill the form
+    # Login
     page.fill("#username", "nrk")
     page.fill("#password", "password")
-
     captcha_value = input("Enter CAPTCHA value: ")
     page.fill("#captcha", captcha_value)
-
     page.click("button[type=submit]")
 
-    page.wait_for_load_state("networkidle")
-
-    page.locator("text=Input Aktivitas & Kinerja").click()
-    page.wait_for_timeout(500)
-
+    # Navigate to Activity Page
+    # page.wait_for_url("**/dashboard")
+    page.get_by_text("Input Aktivitas & Kinerja").click()
     page.locator('a[title="Aktivitas"]').click()
-    page.wait_for_load_state("networkidle")
+    
+    # Ensure calendar is loaded
+    page.wait_for_selector(".fc-view-harness", state="visible")
 
-    for key, activities in ETPP_DATA.items():
-        for index, activity in enumerate(activities):
+    # Month Check
+    current_month_element = page.locator("h1.fs-xl")
+    current_month_element.wait_for(state="visible")
+    month_text = current_month_element.evaluate("el => el.childNodes[1].textContent.trim()")
 
-            page.locator(f'td[data-date="2025-11-{key}"] > div.fc-daygrid-day-frame.fc-scrollgrid-sync-inner > div.fc-daygrid-day-top').click()
-            # page.wait_for_timeout(500)
+    if month_text != "Januari":
+        page.locator("button:has(i.fa-chevron-left)").click()
+        # Wait for the calendar to refresh the dates
+        page.wait_for_load_state("networkidle")
+
+    for key, activities_list in ETPP_DATA.items():
+        for activity in activities_list:
+            # Open the day
+            day_cell = page.locator(f'td[data-date="2026-01-{key}"] > div.fc-daygrid-day-frame.fc-scrollgrid-sync-inner > div.fc-daygrid-day-top')
+            day_cell.scroll_into_view_if_needed()
+            day_cell.click()
+
+            # Wait for Modal to be fully ready
+            modal = page.locator(".modal-content:visible")
+            modal.wait_for(state="visible")
             
-            # if index > 1:
-            #     # Click the "Tambah Aktivitas" button
-            #     page.locator(f'td[data-date="2025-11-{key}"] > div.fc-daygrid-day-frame.fc-scrollgrid-sync-inner > div.fc-daygrid-day-top').click()
-            #     page.wait_for_timeout(500)
-            # else:
-            #     formActivity = page.locator(f'td[data-date="2025-11-{key}"]')
-            #     formActivity.click()
-
             page.locator('li.nav-item.umum > a.nav-link').click()
 
-            page.locator('label[for="input-jam-mulai"] + div#c-clockpicker > div.form-group > input').focus()
+            # Fill Times using our reliable helper
+            fill_clock(page, 'label[for="input-jam-mulai"] + div#c-clockpicker input', activity["start_time"])
+            fill_clock(page, 'label[for="input-jam-selesai"] + div#c-clockpicker input', activity["end_time"])
 
-            startTime = activity["start_time"]
-
-            page.locator('div.popover-body > div.clockpicker-plate > div.clockpicker-dial.clockpicker-hours:visible').locator('div').get_by_text(f'{startTime["hour"]}', exact=True).click()
-
-            page.locator('div.popover-body > div.clockpicker-plate > div.clockpicker-dial.clockpicker-minutes:visible').locator('div').get_by_text(f'{startTime["minute"]}', exact=True).click()
-
-            # page.locator('div.popover').wait_for(state="hidden")
-
-            page.locator('label[for="input-jam-selesai"] + div#c-clockpicker > div.form-group > input').click()
-
-            # Wait for the clockpicker to appear
-            page.wait_for_timeout(500)
-
-            endTime = activity["end_time"]
-    
-            page.locator('div.popover-body > div.clockpicker-plate > div.clockpicker-dial.clockpicker-hours:visible').locator('div').get_by_text(f'{endTime["hour"]}', exact=True).click()
-
-            page.locator('div.popover-body > div.clockpicker-plate > div.clockpicker-dial.clockpicker-minutes:visible').locator('div').get_by_text(f'{endTime["minute"]}', exact=True).click()
-
-            page.wait_for_timeout(500)
-
+            # Activity Reference
             page.locator('#input-ref-aktivitas').focus()
-            page.locator('#input-ref-aktivitas').fill(activity["activity"])
+            page.fill('#input-ref-aktivitas', activity["activity"])
+            # Wait for dropdown list item
+            dropdown_item = page.locator(f'li:has-text("{activity["activity"]}"):has-text("{activity["duration"]}")')
+            dropdown_item.wait_for(state="visible")
+            dropdown_item.click()
 
+            # Volume
+            page.locator('div.input-volume-aktivitas').click()
+            page.locator("div.multiselect.input-volume-aktivitas .multiselect__option span", has_text=str(activity["volume"])).first.click()
+
+            # Description
+            page.fill('#input-keterangan-aktivitas', activity["description"])
+
+            # Save and CRITICAL WAIT
+            page.get_by_text("Simpan", exact=True).click()
+            
+            # This prevents the script from opening the next date before the current one is saved
+            page.locator(".modal-content").wait_for(state="hidden")
+            # Extra buffer for the server to process
             page.wait_for_timeout(500)
 
-            page.locator(f'li:has-text("{activity["activity"]}"):has-text("{activity["duration"]}")').click()
-
-            page.locator('div.input-volume-aktivitas[tabindex="9"]').click()
-            # page.locator('span.multiselect__option.multiselect__option--highlight').click()
-            page.locator("div.multiselect.input-volume-aktivitas .multiselect__option span", has_text=f'{activity["volume"]}').click()
-
-            page.fill('#input-keterangan-aktivitas', f'{activity["description"]}')
-
-            page.get_by_text("Simpan", exact=True).click()
-
-
+    print("Automation Complete!")
     input("Press ENTER to exit…")
