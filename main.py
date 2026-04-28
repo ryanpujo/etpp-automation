@@ -264,7 +264,6 @@ ETPP_DATA = {
     "21": activities,
     "24": activities,
     "27": activities,
-    "30": activities,
 }
 
 
@@ -302,12 +301,14 @@ with sync_playwright() as p:
 
     page.goto("https://etpp.jakarta.go.id/login")
 
+    page.wait_for_load_state("networkidle")
+
     # Clear potential popups
     page.mouse.click(5, 5)
 
     # Login
-    page.fill("#username", "nrk")
-    page.fill("#password", "password")
+    page.fill("#username", "223613")
+    page.fill("#password", "Poker#rivals#378")
     captcha_value = input("Enter CAPTCHA value: ")
     page.fill("#captcha", captcha_value)
     page.click("button[type=submit]")
@@ -316,16 +317,18 @@ with sync_playwright() as p:
     # page.wait_for_url("**/dashboard")
     page.get_by_text("Input Aktivitas & Kinerja").click()
     page.locator('a[title="Aktivitas"]').click()
+
+    page.wait_for_load_state("networkidle")
     
     # Ensure calendar is loaded
     page.wait_for_selector(".fc-view-harness", state="visible")
 
     # Month Check
-    current_month_element = page.locator("h1.fs-xl")
+    current_month_element = page.locator("#fullCalendar-panel > div:nth-child(1) > div:nth-child(1)").get_by_text("April")
     current_month_element.wait_for(state="visible")
-    month_text = current_month_element.evaluate("el => el.childNodes[1].textContent.trim()")
+    month_text = current_month_element.text_content().strip().split(" ")[0].strip()
 
-    if month_text != "Januari":
+    if month_text != "April":
         page.locator("button:has(i.fa-chevron-left)").click()
         # Wait for the calendar to refresh the dates
         page.wait_for_load_state("networkidle")
@@ -333,7 +336,7 @@ with sync_playwright() as p:
     for key, activities_list in ETPP_DATA.items():
         for activity in activities_list:
             # Open the day
-            day_cell = page.locator(f'td[data-date="2026-01-{key}"] > div.fc-daygrid-day-frame.fc-scrollgrid-sync-inner > div.fc-daygrid-day-top')
+            day_cell = page.locator(f'td[data-date="2026-04-{key}"] > div.fc-daygrid-day-frame.fc-scrollgrid-sync-inner > div.fc-daygrid-day-top')
             day_cell.scroll_into_view_if_needed()
             day_cell.click()
 
